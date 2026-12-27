@@ -137,7 +137,7 @@ opkg install luci-app-kucat-config_2.2.0-r20260227_all.ipk  luci-i18n-kucat-conf
 # My other project
 
 - Watch Dog ： https://github.com/sirpdboy/luci-app-watchdog
-- Net Speedtest ： https://github.com/sirpdboy/luci-app-netspeedtest
+- Net Speedtest ： https://github.com/sirpdboy/netspeedtest
 - Task Plan : https://github.com/sirpdboy/luci-app-taskplan
 - Power Off Device : https://github.com/sirpdboy/luci-app-poweroffdevice
 - OpentoPD Theme : https://github.com/sirpdboy/luci-theme-opentopd
