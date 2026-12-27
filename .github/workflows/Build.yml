@@ -8,7 +8,7 @@ on:
 
 jobs:
   build:
-    name: Build ${{ matrix.arch }}-${{ matrix.sdk }}
+    name: Build ${{ matrix.arch }}-${{ matrix.tag }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -18,62 +18,68 @@ jobs:
           - aarch64_cortex-a72
           - aarch64_cortex-a76
           - aarch64_generic
+          - arm_arm1176jzf-s_vfp
+          - arm_arm926ej-s
+          - arm_cortex-a15_neon-vfpv4
+          - arm_cortex-a5_vfpv4
           - arm_cortex-a7
+          - arm_cortex-a7_neon-vfpv4
+          - arm_cortex-a7_vfpv4
+          - arm_cortex-a8_vfpv3
           - arm_cortex-a9
+          - arm_cortex-a9_neon
+          - arm_cortex-a9_vfpv3-d16
+          - arm_fa526
+          - arm_xscale
+          - i386_pentium-mmx
+          - i386_pentium4
+          - loongarch64_generic
+          - mips64_mips64r2
+          - mips64_octeonplus
+          - mips64el_mips64r2
           - mips_24kc
+          - mips_4kec
+          - mips_mips32
           - mipsel_24kc
+          - mipsel_24kc_24kf
+          - mipsel_74kc
+          - mipsel_mips32
           - riscv64_riscv64
           - x86_64
-        sdk:
+        tag:
           - openwrt-24.10
           - openwrt-25.12
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Prepare package feed
         run: |
-            mkdir -p feed/luci-theme-kucat
-            if [ -f "Makefile" ]; then
-            echo "Makefile found in root, copying all files"
-            cp -r * feed/luci-theme-kucat/ 2>/dev/null || true
-            # 如果Makefile在子目录
-            elif [ -f "luci-theme-kucat/Makefile" ]; then
-            echo "Makefile found in luci-app-kucat-config subdirectory"
-            cp -r luci-theme-kucat/* feed/luci-theme-kucat/
-            else
-            echo "ERROR: Cannot find Makefile"
-            find . -name "Makefile"
-            exit 1
-            fi
-            echo "Final feed structure:"
-            ls -la feed/luci-theme-kucat/
+            if [ "${{ matrix.tag }}" = "openwrt-25.12" ] && [ "${{ matrix.arch }}" = "riscv64_riscv64" ]; then
+            echo "EFFECTIVE_ARCH=riscv64_generic" >> $GITHUB_ENV
+            echo "ARCH=riscv64_generic-${{ matrix.tag }}" >> $GITHUB_ENV
+             elif [ "${{ matrix.tag }}" = "openwrt-25.12" ] && [ "${{ matrix.arch }}" = "mips_4kec" ]; then
+              echo "SKIP_BUILD=1" >> $GITHUB_ENV
+               else
+                 echo "EFFECTIVE_ARCH=${{ matrix.arch }}" >> $GITHUB_ENV
+                 echo "ARCH=${{ matrix.arch }}-${{ matrix.tag }}" >> $GITHUB_ENV
+               fi
+                echo "Final feed structure:"
+               ls -la feed/luci-theme-kucat/
       - name: Build packages
-        uses: sirpdboy/gh-action-sdk@go1.26
+        uses: sirpdboy/gh-action-sdk@go1.27
         env:
-          ARCH: ${{ matrix.arch }}-${{ matrix.sdk }}
           FEEDNAME: packages_ci
           PACKAGES: luci-theme-kucat
-          FEED_DIR: ${{ github.workspace }}/feed
           NO_REFRESH_CHECK: true
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.arch }}-${{ matrix.sdk }}
-          path: |
-            bin/packages/${{ matrix.arch }}/packages_ci/*.apk
-            bin/packages/riscv64_generic/packages_ci/*.apk
-            bin/packages/${{ matrix.arch }}/packages_ci/*.ipk
-      - name: Create release archive
+      - name: Create compress files
+        continue-on-error: true
         run: |
-          if [ "${{ matrix.arch }}" = "riscv64_riscv64" ] && [ "${{ matrix.sdk }}" = "SNAPSHOT" ]; then
-            tar -zcvf ${{ matrix.sdk }}-${{ matrix.arch }}.tar.gz -C bin/packages/riscv64_generic/ packages_ci
-          else
-            tar -zcvf ${{ matrix.sdk }}-${{ matrix.arch }}.tar.gz -C bin/packages/${{ matrix.arch }}/ packages_ci
-          fi
+          tar -zcvf ${{ env.ARCH }}.tar.gz -C bin/packages/${{ env.EFFECTIVE_ARCH }}/ packages_ci
+
       - name: Upload to release
         uses: ncipollo/release-action@v1
         with:
@@ -82,4 +88,4 @@ jobs:
           allowUpdates: true
           replacesArtifacts: true
           prerelease: false
-          artifacts: "${{ matrix.sdk }}-${{ matrix.arch }}.tar.gz"
+          artifacts: "${{ env.ARCH }}.tar.gz"
