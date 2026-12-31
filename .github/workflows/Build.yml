@@ -55,25 +55,26 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Prepare package feed
+
+      - name: Build preparation
         run: |
-            if [ "${{ matrix.tag }}" = "openwrt-25.12" ] && [ "${{ matrix.arch }}" = "riscv64_riscv64" ]; then
+          echo "SKIP_BUILD=0" >> $GITHUB_ENV
+          if [ "${{ matrix.tag }}" = "openwrt-25.12" ] && [ "${{ matrix.arch }}" = "riscv64_riscv64" ]; then
             echo "EFFECTIVE_ARCH=riscv64_generic" >> $GITHUB_ENV
             echo "ARCH=riscv64_generic-${{ matrix.tag }}" >> $GITHUB_ENV
-             elif [ "${{ matrix.tag }}" = "openwrt-25.12" ] && [ "${{ matrix.arch }}" = "mips_4kec" ]; then
-              echo "SKIP_BUILD=1" >> $GITHUB_ENV
-               else
-                 echo "EFFECTIVE_ARCH=${{ matrix.arch }}" >> $GITHUB_ENV
-                 echo "ARCH=${{ matrix.arch }}-${{ matrix.tag }}" >> $GITHUB_ENV
-               fi
-                echo "Final feed structure:"
-               ls -la feed/luci-theme-kucat/
+          elif [ "${{ matrix.tag }}" = "openwrt-25.12" ] && [ "${{ matrix.arch }}" = "mips_4kec" ]; then
+            echo "SKIP_BUILD=1" >> $GITHUB_ENV
+          else
+            echo "EFFECTIVE_ARCH=${{ matrix.arch }}" >> $GITHUB_ENV
+            echo "ARCH=${{ matrix.arch }}-${{ matrix.tag }}" >> $GITHUB_ENV
+          fi
       - name: Build packages
         uses: sirpdboy/gh-action-sdk@go1.27
         env:
           FEEDNAME: packages_ci
           PACKAGES: luci-theme-kucat
           NO_REFRESH_CHECK: true
+           
 
       - name: Create compress files
         continue-on-error: true
