@@ -103,7 +103,6 @@ jobs:
             echo "ARCH=${{ matrix.arch }}-${{ matrix.sdk }}" >> $GITHUB_ENV
           else
             echo "EFFECTIVE_ARCH=${{ matrix.arch }}" >> $GITHUB_ENV
-            echo "ARCH=${{ matrix.arch }}-${{ matrix.sdk }}" >> $GITHUB_ENV
           fi
           echo "RELEASE_ARCHIVE=${{ matrix.sdk }}-${{ matrix.arch }}.tar.gz" >> $GITHUB_ENV
       - name: Build packages
@@ -133,15 +132,16 @@ jobs:
         id: release_notes
         env:
           VERSION: ${{ needs.get-version.outputs.version }}
+          PKG_NAME: ${{ needs.get-version.outputs.pkg_name }}
           PKG_VERSION: ${{ needs.get-version.outputs.pkg_version }}
           PKG_TITLE: ${{ needs.get-version.outputs.pkg_title }}
         run: |
-          cat > release-notes.md << 'EOF'
-          # 🚀 OpenWRT luci-theme-kucat ${{ needs.get-version.outputs.version }}
+          cat > release-notes.md << 'RELEASE_NOTES_EOF'
+          # 🚀 OpenWRT ${{ needs.get-version.outputs.pkg_name }} ${{ needs.get-version.outputs.version }}
           ## 📦 包信息
           | Package | Version | Description |
           |---------|---------|-------------|
-          | `luci-theme-kucat` | `${{ needs.get-version.outputs.pkg_version || needs.get-version.outputs.version }}` | ${{ needs.get-version.outputs.pkg_title }} |
+          | `${{ needs.get-version.outputs.pkg_name }}` | `${{ needs.get-version.outputs.pkg_version || needs.get-version.outputs.version }}` | ${{ needs.get-version.outputs.pkg_title }} |
           ## 🏗️ 编译提示
           - OpenWRT 24.10 使用 `.ipk` 包；
           - OpenWRT 25.12 使用 `.apk` 包。
@@ -161,37 +161,42 @@ jobs:
           riscv64_riscv64 # RISC-V 64-bit
           x86_64 # x86-64 64-bit
           ## 📋 Changelog
-          EOF
+          RELEASE_NOTES_EOF
           PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
+          {
           if [ -n "$PREV_TAG" ]; then
-            echo "Changes since $PREV_TAG:" >> release-notes.md
-            echo "" >> release-notes.md
-            git log --pretty=format:"- %s (%h)" $PREV_TAG..HEAD | grep -v "Merge" >> release-notes.md
+            echo "Changes since $PREV_TAG:"
+             echo ""
+            git log --pretty=format:'- %s (%h)' "$PREV_TAG..HEAD" | grep -v "Merge" || true
           else
-            git log --pretty=format:"- %s (%h)" -10 >> release-notes.md
+            git log --pretty=format:'- %s (%h)' -10 || true
           fi
-          echo "" >> release-notes.md
-          echo "" >> release-notes.md
-          echo "## ⚠️ Notes" >> release-notes.md
-          echo "" >> release-notes.md
-          echo "- Make sure to select the correct architecture for your router" >> release-notes.md
-          echo "- OpenWRT 24.10 uses IPK packages; OpenWRT 25.12 uses APK packages" >> release-notes.md
-          echo "- For issues or feature requests, please open an issue on GitHub" >> release-notes.md
-          echo "" >> release-notes.md
-          echo "## 🙏 Credits" >> release-notes.md
-          echo "" >> release-notes.md
-          echo "- LuCI App Lucky project contributors" >> release-notes.md
-          echo "" >> release-notes.md
-          echo "notes<<EOF" >> $GITHUB_OUTPUT
-          cat release-notes.md >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
+          echo ""
+          echo ""
+          echo "## ⚠️ Notes"
+          echo ""
+          echo "- Make sure to select the correct architecture for your router"
+          echo "- OpenWRT 24.10 uses IPK packages; OpenWRT 25.12 uses APK packages"
+          echo "- For issues or feature requests, please open an issue on GitHub"
+          echo ""
+          echo "## 🙏 Credits"
+          echo "" 
+          echo "- luci-theme-kucat project contributors"
+           echo ""
+          } >> release-notes.md
+
+          {
+            echo "notes<<RELEASE_NOTES_EOF"
+            cat release-notes.md
+            echo "RELEASE_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
           echo "=== Generated Release Notes ==="
           cat release-notes.md
-          
-      - name: Upload to release
-        uses: ncipollo/release-action@v1
-        with:
-          name: OpenWRT ${{ needs.get-version.outputs.pkg_name }}  ${{ needs.get-version.outputs.version }}
+          - name: Upload to release
+          uses: ncipollo/release-action@v1
+          with:
+          name: ${{ needs.get-version.outputs.pkg_name }}  ${{ needs.get-version.outputs.version }}
           tag: ${{ github.ref_name }}
           token: ${{ secrets.GITHUB_TOKEN }}
           allowUpdates: true
