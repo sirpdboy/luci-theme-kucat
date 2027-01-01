@@ -11,6 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      pkg_name: ${{ steps.pkg_info.outputs.pkg_name }}
       pkg_version: ${{ steps.pkg_info.outputs.pkg_version }}
       pkg_title: ${{ steps.pkg_info.outputs.pkg_title }}
     steps:
@@ -28,6 +29,7 @@ jobs:
           fi
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Building version: $VERSION"
+
       - name: Get package info
         id: pkg_info
         run: |
@@ -40,14 +42,23 @@ jobs:
             find . -name "Makefile"
             exit 1
           fi
-          PKG_VERSION=$(grep "^PKG_VERSION" "$MAKEFILE" | head -1 | sed -E 's/^PKG_VERSION[[:space:]]*[:=]+[[:space:]]*//' | tr -d '[:space:]' || echo "")
+
+          PKG_NAME=$(grep -E "^PKG_NAME[[:space:]]*[:=]" "$MAKEFILE" | head -1 | sed -E 's/^PKG_NAME[[:space:]]*[:=]+[[:space:]]*//' | tr -d '[:space:]' || echo "")
+          PKG_VERSION=$(grep -E "^PKG_VERSION[[:space:]]*[:=]" "$MAKEFILE" | head -1 | sed -E 's/^PKG_VERSION[[:space:]]*[:=]+[[:space:]]*//' | tr -d '[:space:]' || echo "")
           PKG_TITLE=$(grep "TITLE:=" "$MAKEFILE" | head -1 | cut -d':=' -f2 | sed 's/^[ \t]*//;s/[ \t]*$//' || echo "")
+
+          if [ -z "$PKG_NAME" ]; then
+            PKG_NAME="luci-theme-kucat"
+          fi
           if [ -z "$PKG_TITLE" ]; then
             PKG_TITLE="Kucat LuCI theme"
           fi
+
+          echo "pkg_name=$PKG_NAME" >> $GITHUB_OUTPUT
           echo "pkg_version=$PKG_VERSION" >> $GITHUB_OUTPUT
           echo "pkg_title=$PKG_TITLE" >> $GITHUB_OUTPUT
-          echo "Package version: $PKG_VERSION, title: $PKG_TITLE"
+          echo "Package name: $PKG_NAME, version: $PKG_VERSION, title: $PKG_TITLE"
+
   build:
     name: Build ${{ matrix.arch }}-${{ matrix.sdk }} (v${{ needs.get-version.outputs.version }})
     needs: get-version
@@ -91,27 +102,28 @@ jobs:
           fi
           echo "Final feed structure:"
           ls -la feed/luci-theme-kucat/
+
       - name: Build preparation
         run: |
           echo "SKIP_BUILD=0" >> $GITHUB_ENV
+
           if [ "${{ matrix.sdk }}" = "openwrt-25.12" ] && [ "${{ matrix.arch }}" = "riscv64_riscv64" ]; then
             echo "EFFECTIVE_ARCH=riscv64_generic" >> $GITHUB_ENV
             echo "ARCH=riscv64_generic-${{ matrix.sdk }}" >> $GITHUB_ENV
-          elif [ "${{ matrix.sdk }}" = "openwrt-25.12" ] && [ "${{ matrix.arch }}" = "mips_4kec" ]; then
-            echo "SKIP_BUILD=1" >> $GITHUB_ENV
-            echo "EFFECTIVE_ARCH=${{ matrix.arch }}" >> $GITHUB_ENV
-            echo "ARCH=${{ matrix.arch }}-${{ matrix.sdk }}" >> $GITHUB_ENV
           else
             echo "EFFECTIVE_ARCH=${{ matrix.arch }}" >> $GITHUB_ENV
+            echo "ARCH=${{ matrix.arch }}-${{ matrix.sdk }}" >> $GITHUB_ENV
           fi
+
           echo "RELEASE_ARCHIVE=${{ matrix.sdk }}-${{ matrix.arch }}.tar.gz" >> $GITHUB_ENV
+
       - name: Build packages
         if: env.SKIP_BUILD != '1'
         uses: sirpdboy/gh-action-sdk@go1.27
         env:
           ARCH: ${{ env.ARCH }}
           FEEDNAME: packages_ci
-          PACKAGES: luci-theme-kucat
+          PACKAGES: ${{ needs.get-version.outputs.pkg_name }}
           FEED_DIR: ${{ github.workspace }}/feed
           NO_REFRESH_CHECK: true
 
@@ -126,10 +138,13 @@ jobs:
           if-no-files-found: ignore
 
       - name: Create release archive
+        if: env.SKIP_BUILD != '1'
         run: |
-          tar -zcvf ${{ env.ARCH }}.tar.gz -C bin/packages/${{ env.EFFECTIVE_ARCH }}/ packages_ci
+          tar -zcvf ${{ env.RELEASE_ARCHIVE }} -C bin/packages/${{ env.EFFECTIVE_ARCH }}/ packages_ci
+
       - name: Generate release notes
         id: release_notes
+        if: env.SKIP_BUILD != '1'
         env:
           VERSION: ${{ needs.get-version.outputs.version }}
           PKG_NAME: ${{ needs.get-version.outputs.pkg_name }}
@@ -138,17 +153,20 @@ jobs:
         run: |
           cat > release-notes.md << 'RELEASE_NOTES_EOF'
           # 🚀 OpenWRT ${{ needs.get-version.outputs.pkg_name }} ${{ needs.get-version.outputs.version }}
+
           ## 📦 包信息
+
           | Package | Version | Description |
           |---------|---------|-------------|
           | `${{ needs.get-version.outputs.pkg_name }}` | `${{ needs.get-version.outputs.pkg_version || needs.get-version.outputs.version }}` | ${{ needs.get-version.outputs.pkg_title }} |
+
           ## 🏗️ 编译提示
           - OpenWRT 24.10 使用 `.ipk` 包；
           - OpenWRT 25.12 使用 `.apk` 包。
           - 请根据路由器 CPU 架构选择对应的压缩包。
           - `riscv64_riscv64` 在 OpenWRT 25.12 下实际使用 `riscv64_generic` 目录。
           - 压缩包命名格式：`<sdk>-<arch>.tar.gz`，解压后包含 `packages_ci` 目录。
-          - 上传到 Release 的压缩包会自动包含编译好的主题包。
+
           ## 🏗️ Supported Architectures
           aarch64_cortex-a53 # ARMv8 64-bit (Cortex-A53)
           aarch64_cortex-a72 # ARMv8 64-bit (Cortex-A72)
@@ -163,7 +181,7 @@ jobs:
           ## 📋 Changelog
           RELEASE_NOTES_EOF
           PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
-          {
+	  {
           if [ -n "$PREV_TAG" ]; then
             echo "Changes since $PREV_TAG:"
              echo ""
@@ -183,7 +201,7 @@ jobs:
           echo "" 
           echo "- luci-theme-kucat project contributors"
            echo ""
-          } >> release-notes.md
+	  } >> release-notes.md
 
           {
             echo "notes<<RELEASE_NOTES_EOF"
@@ -196,11 +214,11 @@ jobs:
           - name: Upload to release
           uses: ncipollo/release-action@v1
           with:
-          name: ${{ needs.get-version.outputs.pkg_name }}  ${{ needs.get-version.outputs.version }}
+          name: OpenWRT ${{ needs.get-version.outputs.pkg_name }}  ${{ needs.get-version.outputs.version }}
           tag: ${{ github.ref_name }}
           token: ${{ secrets.GITHUB_TOKEN }}
           allowUpdates: true
           replacesArtifacts: true
           prerelease: false
-          artifacts: "${{ env.ARCH }}"
+          artifacts: "${{ env.RELEASE_ARCHIVE }}"
           body: ${{ steps.release_notes.outputs.notes }}
