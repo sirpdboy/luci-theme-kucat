@@ -28,7 +28,6 @@ jobs:
           fi
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Building version: $VERSION"
-
       - name: Get package info
         id: pkg_info
         run: |
@@ -41,18 +40,14 @@ jobs:
             find . -name "Makefile"
             exit 1
           fi
-
           PKG_VERSION=$(grep "^PKG_VERSION" "$MAKEFILE" | head -1 | sed -E 's/^PKG_VERSION[[:space:]]*[:=]+[[:space:]]*//' | tr -d '[:space:]' || echo "")
           PKG_TITLE=$(grep "TITLE:=" "$MAKEFILE" | head -1 | cut -d':=' -f2 | sed 's/^[ \t]*//;s/[ \t]*$//' || echo "")
-
           if [ -z "$PKG_TITLE" ]; then
             PKG_TITLE="Kucat LuCI theme"
           fi
-
           echo "pkg_version=$PKG_VERSION" >> $GITHUB_OUTPUT
           echo "pkg_title=$PKG_TITLE" >> $GITHUB_OUTPUT
           echo "Package version: $PKG_VERSION, title: $PKG_TITLE"
-
   build:
     name: Build ${{ matrix.arch }}-${{ matrix.sdk }} (v${{ needs.get-version.outputs.version }})
     needs: get-version
@@ -96,11 +91,9 @@ jobs:
           fi
           echo "Final feed structure:"
           ls -la feed/luci-theme-kucat/
-
       - name: Build preparation
         run: |
           echo "SKIP_BUILD=0" >> $GITHUB_ENV
-
           if [ "${{ matrix.sdk }}" = "openwrt-25.12" ] && [ "${{ matrix.arch }}" = "riscv64_riscv64" ]; then
             echo "EFFECTIVE_ARCH=riscv64_generic" >> $GITHUB_ENV
             echo "ARCH=riscv64_generic-${{ matrix.sdk }}" >> $GITHUB_ENV
@@ -112,7 +105,7 @@ jobs:
             echo "EFFECTIVE_ARCH=${{ matrix.arch }}" >> $GITHUB_ENV
             echo "ARCH=${{ matrix.arch }}-${{ matrix.sdk }}" >> $GITHUB_ENV
           fi
-
+          echo "RELEASE_ARCHIVE=${{ matrix.sdk }}-${{ matrix.arch }}.tar.gz" >> $GITHUB_ENV
       - name: Build packages
         if: env.SKIP_BUILD != '1'
         uses: sirpdboy/gh-action-sdk@go1.27
@@ -136,7 +129,6 @@ jobs:
       - name: Create release archive
         run: |
           tar -zcvf ${{ env.ARCH }}.tar.gz -C bin/packages/${{ env.EFFECTIVE_ARCH }}/ packages_ci
-
       - name: Generate release notes
         id: release_notes
         env:
@@ -146,22 +138,17 @@ jobs:
         run: |
           cat > release-notes.md << 'EOF'
           # 🚀 OpenWRT luci-theme-kucat ${{ needs.get-version.outputs.version }}
-
           ## 📦 包信息
-
           | Package | Version | Description |
           |---------|---------|-------------|
           | `luci-theme-kucat` | `${{ needs.get-version.outputs.pkg_version || needs.get-version.outputs.version }}` | ${{ needs.get-version.outputs.pkg_title }} |
-
           ## 🏗️ 编译提示
-
           - OpenWRT 24.10 使用 `.ipk` 包；
           - OpenWRT 25.12 使用 `.apk` 包。
           - 请根据路由器 CPU 架构选择对应的压缩包。
           - `riscv64_riscv64` 在 OpenWRT 25.12 下实际使用 `riscv64_generic` 目录。
           - 压缩包命名格式：`<sdk>-<arch>.tar.gz`，解压后包含 `packages_ci` 目录。
           - 上传到 Release 的压缩包会自动包含编译好的主题包。
-
           ## 🏗️ Supported Architectures
           aarch64_cortex-a53 # ARMv8 64-bit (Cortex-A53)
           aarch64_cortex-a72 # ARMv8 64-bit (Cortex-A72)
@@ -173,13 +160,8 @@ jobs:
           mipsel_24kc # MIPSEL 32-bit (24Kc)
           riscv64_riscv64 # RISC-V 64-bit
           x86_64 # x86-64 64-bit
-
-          text
-
           ## 📋 Changelog
-
           EOF
-
           PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
           if [ -n "$PREV_TAG" ]; then
             echo "Changes since $PREV_TAG:" >> release-notes.md
@@ -190,35 +172,29 @@ jobs:
           fi
           echo "" >> release-notes.md
           echo "" >> release-notes.md
-
           echo "## ⚠️ Notes" >> release-notes.md
           echo "" >> release-notes.md
           echo "- Make sure to select the correct architecture for your router" >> release-notes.md
           echo "- OpenWRT 24.10 uses IPK packages; OpenWRT 25.12 uses APK packages" >> release-notes.md
           echo "- For issues or feature requests, please open an issue on GitHub" >> release-notes.md
           echo "" >> release-notes.md
-
           echo "## 🙏 Credits" >> release-notes.md
           echo "" >> release-notes.md
-          echo "- LuCI Theme Kucat project contributors" >> release-notes.md
+          echo "- LuCI App Lucky project contributors" >> release-notes.md
           echo "" >> release-notes.md
-
           echo "notes<<EOF" >> $GITHUB_OUTPUT
           cat release-notes.md >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
-
           echo "=== Generated Release Notes ==="
           cat release-notes.md
-
           - name: Upload to release
-          if: env.SKIP_BUILD != '1'
           uses: ncipollo/release-action@v1
           with:
-          name: luci-theme-kucat ${{ needs.get-version.outputs.version }}
+          name: OpenWRT ${{ needs.get-version.outputs.pkg_name }}  ${{ needs.get-version.outputs.version }}
           tag: ${{ github.ref_name }}
           token: ${{ secrets.GITHUB_TOKEN }}
           allowUpdates: true
           replacesArtifacts: true
           prerelease: false
-          artifacts: "${{ env.ARCH }}.tar.gz"
+          artifacts: "${{ env.ARCH }}"
           body: ${{ steps.release_notes.outputs.notes }}
