@@ -181,7 +181,7 @@ jobs:
           ## 📋 Changelog
           RELEASE_NOTES_EOF
           PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
-	  {
+          {
           if [ -n "$PREV_TAG" ]; then
             echo "Changes since $PREV_TAG:"
              echo ""
@@ -201,7 +201,7 @@ jobs:
           echo "" 
           echo "- luci-theme-kucat project contributors"
            echo ""
-	  } >> release-notes.md
+          } >> release-notes.md
 
           {
             echo "notes<<RELEASE_NOTES_EOF"
@@ -211,9 +211,10 @@ jobs:
 
           echo "=== Generated Release Notes ==="
           cat release-notes.md
-          - name: Upload to release
-          uses: ncipollo/release-action@v1
-          with:
+
+      - name: Upload to release
+        uses: ncipollo/release-action@v1
+        with:
           name: OpenWRT ${{ needs.get-version.outputs.pkg_name }}  ${{ needs.get-version.outputs.version }}
           tag: ${{ github.ref_name }}
           token: ${{ secrets.GITHUB_TOKEN }}
