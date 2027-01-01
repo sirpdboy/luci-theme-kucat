@@ -7,8 +7,55 @@ on:
       - v*
 
 jobs:
+  get-version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      pkg_version: ${{ steps.pkg_info.outputs.pkg_version }}
+      pkg_title: ${{ steps.pkg_info.outputs.pkg_title }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get version
+        id: version
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            VERSION=${GITHUB_REF#refs/tags/}
+          else
+            VERSION=$(git describe --tags --abbrev=0 2>/dev/null || echo "dev")
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "Building version: $VERSION"
+
+      - name: Get package info
+        id: pkg_info
+        run: |
+          if [ -f "Makefile" ]; then
+            MAKEFILE="Makefile"
+          elif [ -f "luci-theme-kucat/Makefile" ]; then
+            MAKEFILE="luci-theme-kucat/Makefile"
+          else
+            echo "ERROR: Cannot find Makefile"
+            find . -name "Makefile"
+            exit 1
+          fi
+
+          PKG_VERSION=$(grep "^PKG_VERSION" "$MAKEFILE" | head -1 | sed -E 's/^PKG_VERSION[[:space:]]*[:=]+[[:space:]]*//' | tr -d '[:space:]' || echo "")
+          PKG_TITLE=$(grep "TITLE:=" "$MAKEFILE" | head -1 | cut -d':=' -f2 | sed 's/^[ \t]*//;s/[ \t]*$//' || echo "")
+
+          if [ -z "$PKG_TITLE" ]; then
+            PKG_TITLE="Kucat LuCI theme"
+          fi
+
+          echo "pkg_version=$PKG_VERSION" >> $GITHUB_OUTPUT
+          echo "pkg_title=$PKG_TITLE" >> $GITHUB_OUTPUT
+          echo "Package version: $PKG_VERSION, title: $PKG_TITLE"
+
   build:
-    name: Build ${{ matrix.arch }}-${{ matrix.tag }}
+    name: Build ${{ matrix.arch }}-${{ matrix.sdk }} (v${{ needs.get-version.outputs.version }})
+    needs: get-version
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -18,75 +65,102 @@ jobs:
           - aarch64_cortex-a72
           - aarch64_cortex-a76
           - aarch64_generic
-          - arm_arm1176jzf-s_vfp
-          - arm_arm926ej-s
-          - arm_cortex-a15_neon-vfpv4
-          - arm_cortex-a5_vfpv4
           - arm_cortex-a7
-          - arm_cortex-a7_neon-vfpv4
-          - arm_cortex-a7_vfpv4
-          - arm_cortex-a8_vfpv3
           - arm_cortex-a9
-          - arm_cortex-a9_neon
-          - arm_cortex-a9_vfpv3-d16
-          - arm_fa526
-          - arm_xscale
-          - i386_pentium-mmx
-          - i386_pentium4
-          - loongarch64_generic
-          - mips64_mips64r2
-          - mips64_octeonplus
-          - mips64el_mips64r2
           - mips_24kc
-          - mips_4kec
-          - mips_mips32
           - mipsel_24kc
-          - mipsel_24kc_24kf
-          - mipsel_74kc
-          - mipsel_mips32
           - riscv64_riscv64
           - x86_64
-        tag:
+        sdk:
           - openwrt-24.10
           - openwrt-25.12
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
+      - name: Prepare package feed
+        run: |
+          mkdir -p feed/luci-theme-kucat
+          if [ -f "Makefile" ]; then
+            echo "Makefile found in root, copying all files"
+            cp -r * feed/luci-theme-kucat/ 2>/dev/null || true
+          elif [ -f "luci-theme-kucat/Makefile" ]; then
+            echo "Makefile found in luci-theme-kucat subdirectory"
+            cp -r luci-theme-kucat/* feed/luci-theme-kucat/
+          else
+            echo "ERROR: Cannot find Makefile"
+            find . -name "Makefile"
+            exit 1
+          fi
+          echo "Final feed structure:"
+          ls -la feed/luci-theme-kucat/
 
       - name: Build preparation
         run: |
           echo "SKIP_BUILD=0" >> $GITHUB_ENV
-          if [ "${{ matrix.tag }}" = "openwrt-25.12" ] && [ "${{ matrix.arch }}" = "riscv64_riscv64" ]; then
+
+          if [ "${{ matrix.sdk }}" = "openwrt-25.12" ] && [ "${{ matrix.arch }}" = "riscv64_riscv64" ]; then
             echo "EFFECTIVE_ARCH=riscv64_generic" >> $GITHUB_ENV
-            echo "ARCH=riscv64_generic-${{ matrix.tag }}" >> $GITHUB_ENV
-          elif [ "${{ matrix.tag }}" = "openwrt-25.12" ] && [ "${{ matrix.arch }}" = "mips_4kec" ]; then
+            echo "ARCH=riscv64_generic-${{ matrix.sdk }}" >> $GITHUB_ENV
+          elif [ "${{ matrix.sdk }}" = "openwrt-25.12" ] && [ "${{ matrix.arch }}" = "mips_4kec" ]; then
             echo "SKIP_BUILD=1" >> $GITHUB_ENV
+            echo "EFFECTIVE_ARCH=${{ matrix.arch }}" >> $GITHUB_ENV
+            echo "ARCH=${{ matrix.arch }}-${{ matrix.sdk }}" >> $GITHUB_ENV
           else
             echo "EFFECTIVE_ARCH=${{ matrix.arch }}" >> $GITHUB_ENV
-            echo "ARCH=${{ matrix.arch }}-${{ matrix.tag }}" >> $GITHUB_ENV
+            echo "ARCH=${{ matrix.arch }}-${{ matrix.sdk }}" >> $GITHUB_ENV
           fi
+
       - name: Build packages
+        if: env.SKIP_BUILD != '1'
         uses: sirpdboy/gh-action-sdk@go1.27
         env:
+          ARCH: ${{ env.ARCH }}
           FEEDNAME: packages_ci
           PACKAGES: luci-theme-kucat
+          FEED_DIR: ${{ github.workspace }}/feed
           NO_REFRESH_CHECK: true
-           
 
-      - name: Create compress files
-        continue-on-error: true
+      - name: Upload artifacts
+        if: env.SKIP_BUILD != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.arch }}-${{ matrix.sdk }}
+          path: |
+            bin/packages/${{ env.EFFECTIVE_ARCH }}/packages_ci/*.apk
+            bin/packages/${{ env.EFFECTIVE_ARCH }}/packages_ci/*.ipk
+          if-no-files-found: ignore
+
+      - name: Create release archive
+        if: env.SKIP_BUILD != '1'
         run: |
           tar -zcvf ${{ env.ARCH }}.tar.gz -C bin/packages/${{ env.EFFECTIVE_ARCH }}/ packages_ci
 
-      - name: Upload to release
-        uses: ncipollo/release-action@v1
-        with:
-          name: ${{ github.ref_name }}
-          token: ${{ secrets.GITHUB_TOKEN }}
-          allowUpdates: true
-          replacesArtifacts: true
-          prerelease: false
-          artifacts: "${{ env.ARCH }}.tar.gz"
+      - name: Generate release notes
+        id: release_notes
+        if: env.SKIP_BUILD != '1'
+        env:
+          VERSION: ${{ needs.get-version.outputs.version }}
+          PKG_VERSION: ${{ needs.get-version.outputs.pkg_version }}
+          PKG_TITLE: ${{ needs.get-version.outputs.pkg_title }}
+        run: |
+          cat > release-notes.md << 'EOF'
+          # 🚀 OpenWRT luci-theme-kucat ${{ needs.get-version.outputs.version }}
+
+          ## 📦 包信息
+
+          | Package | Version | Description |
+          |---------|---------|-------------|
+          | `luci-theme-kucat` | `${{ needs.get-version.outputs.pkg_version || needs.get-version.outputs.version }}` | ${{ needs.get-version.outputs.pkg_title }} |
+
+          ## 🏗️ 编译提示
+
+          - OpenWRT 24.10 使用 `.ipk` 包；OpenWRT 25.12 使用 `.apk` 包。
+          - 请根据路由器 CPU 架构选择对应的压缩包。
+          - `riscv64_riscv64` 在 OpenWRT 25.12 下实际使用 `riscv64_generic` 目录。
+          - 压缩包命名格式：`<sdk>-<arch>.tar.gz`，解压后包含 `packages_ci` 目录。
+          - 上传到 Release 的压缩包会自动包含编译好的主题包。
+
+          ## 🏗️ Supported Architectures
