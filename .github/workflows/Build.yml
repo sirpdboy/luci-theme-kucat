@@ -200,7 +200,7 @@ jobs:
         if: env.SKIP_BUILD != '1'
         uses: ncipollo/release-action@v1
         with:
-          name: OpenWRT ${{ needs.get-version.outputs.pkg_name }} ${{ needs.get-version.outputs.version }}
+          name: ${{ needs.get-version.outputs.pkg_name }} ${{ needs.get-version.outputs.version }}
           tag: ${{ github.ref_name }}
           token: ${{ secrets.GITHUB_TOKEN }}
           allowUpdates: true
