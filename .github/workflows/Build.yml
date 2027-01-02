@@ -123,7 +123,7 @@ jobs:
         env:
           ARCH: ${{ env.ARCH }}
           FEEDNAME: packages_ci
-          PACKAGES: ${{ needs.get-version.outputs.pkg_name }}
+          PACKAGES: luci-theme-kucat
           FEED_DIR: ${{ github.workspace }}/feed
           NO_REFRESH_CHECK: true
 
@@ -213,6 +213,7 @@ jobs:
           cat release-notes.md
 
       - name: Upload to release
+        if: env.SKIP_BUILD != '1'
         uses: ncipollo/release-action@v1
         with:
           name: OpenWRT ${{ needs.get-version.outputs.pkg_name }}  ${{ needs.get-version.outputs.version }}
