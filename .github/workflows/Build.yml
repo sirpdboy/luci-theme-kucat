@@ -33,19 +33,15 @@ jobs:
       - name: Get package info
         id: pkg_info
         run: |
-          if [ -f "Makefile" ]; then
-            MAKEFILE="Makefile"
-          elif [ -f "luci-theme-kucat/Makefile" ]; then
-            MAKEFILE="luci-theme-kucat/Makefile"
-          else
-            echo "ERROR: Cannot find Makefile"
+          if [ ! -f "Makefile" ]; then
+            echo "ERROR: Makefile not found in repository root"
             find . -name "Makefile"
             exit 1
           fi
 
-          PKG_NAME=$(grep -E "^PKG_NAME[[:space:]]*[:=]" "$MAKEFILE" | head -1 | sed -E 's/^PKG_NAME[[:space:]]*[:=]+[[:space:]]*//' | tr -d '[:space:]' || echo "")
-          PKG_VERSION=$(grep -E "^PKG_VERSION[[:space:]]*[:=]" "$MAKEFILE" | head -1 | sed -E 's/^PKG_VERSION[[:space:]]*[:=]+[[:space:]]*//' | tr -d '[:space:]' || echo "")
-          PKG_TITLE=$(grep "TITLE:=" "$MAKEFILE" | head -1 | cut -d':=' -f2 | sed 's/^[ \t]*//;s/[ \t]*$//' || echo "")
+          PKG_NAME=$(grep -E "^PKG_NAME[[:space:]]*[:=]" Makefile | head -1 | sed -E 's/^PKG_NAME[[:space:]]*[:=]+[[:space:]]*//' | tr -d '[:space:]' || echo "")
+          PKG_VERSION=$(grep -E "^PKG_VERSION[[:space:]]*[:=]" Makefile | head -1 | sed -E 's/^PKG_VERSION[[:space:]]*[:=]+[[:space:]]*//' | tr -d '[:space:]' || echo "")
+          PKG_TITLE=$(grep "TITLE:=" Makefile | head -1 | cut -d':=' -f2 | sed 's/^[ \t]*//;s/[ \t]*$//' || echo "")
 
           if [ -z "$PKG_NAME" ]; then
             PKG_NAME="luci-theme-kucat"
@@ -86,23 +82,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Prepare package feed
-        run: |
-          mkdir -p feed/luci-theme-kucat
-          if [ -f "Makefile" ]; then
-            echo "Makefile found in root, copying all files"
-            cp -r * feed/luci-theme-kucat/ 2>/dev/null || true
-          elif [ -f "luci-theme-kucat/Makefile" ]; then
-            echo "Makefile found in luci-theme-kucat subdirectory"
-            cp -r luci-theme-kucat/* feed/luci-theme-kucat/
-          else
-            echo "ERROR: Cannot find Makefile"
-            find . -name "Makefile"
-            exit 1
-          fi
-          echo "Final feed structure:"
-          ls -la feed/luci-theme-kucat/
-
       - name: Build preparation
         run: |
           echo "SKIP_BUILD=0" >> $GITHUB_ENV
@@ -123,8 +102,7 @@ jobs:
         env:
           ARCH: ${{ env.ARCH }}
           FEEDNAME: packages_ci
-          PACKAGES: luci-theme-kucat
-          FEED_DIR: ${{ github.workspace }}/feed
+          PACKAGES: ${{ needs.get-version.outputs.pkg_name }}
           NO_REFRESH_CHECK: true
 
       - name: Upload artifacts
@@ -141,6 +119,10 @@ jobs:
         if: env.SKIP_BUILD != '1'
         run: |
           tar -zcvf ${{ env.RELEASE_ARCHIVE }} -C bin/packages/${{ env.EFFECTIVE_ARCH }}/ packages_ci
+          echo "=== 压缩包内容 ==="
+          tar -tvzf ${{ env.RELEASE_ARCHIVE }}
+          echo "=== 压缩包大小 ==="
+          ls -lh ${{ env.RELEASE_ARCHIVE }}
 
       - name: Generate release notes
         id: release_notes
@@ -178,29 +160,31 @@ jobs:
           mipsel_24kc # MIPSEL 32-bit (24Kc)
           riscv64_riscv64 # RISC-V 64-bit
           x86_64 # x86-64 64-bit
+
           ## 📋 Changelog
           RELEASE_NOTES_EOF
+
           PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
           {
-          if [ -n "$PREV_TAG" ]; then
-            echo "Changes since $PREV_TAG:"
-             echo ""
-            git log --pretty=format:'- %s (%h)' "$PREV_TAG..HEAD" | grep -v "Merge" || true
-          else
-            git log --pretty=format:'- %s (%h)' -10 || true
-          fi
-          echo ""
-          echo ""
-          echo "## ⚠️ Notes"
-          echo ""
-          echo "- Make sure to select the correct architecture for your router"
-          echo "- OpenWRT 24.10 uses IPK packages; OpenWRT 25.12 uses APK packages"
-          echo "- For issues or feature requests, please open an issue on GitHub"
-          echo ""
-          echo "## 🙏 Credits"
-          echo "" 
-          echo "- luci-theme-kucat project contributors"
-           echo ""
+            if [ -n "$PREV_TAG" ]; then
+              echo "Changes since $PREV_TAG:"
+              echo ""
+              git log --pretty=format:'- %s (%h)' "$PREV_TAG..HEAD" | grep -v "Merge" || true
+            else
+              git log --pretty=format:'- %s (%h)' -10 || true
+            fi
+            echo ""
+            echo ""
+            echo "## ⚠️ Notes"
+            echo ""
+            echo "- Make sure to select the correct architecture for your router"
+            echo "- OpenWRT 24.10 uses IPK packages; OpenWRT 25.12 uses APK packages"
+            echo "- For issues or feature requests, please open an issue on GitHub"
+            echo ""
+            echo "## 🙏 Credits"
+            echo ""
+            echo "- luci-theme-kucat project contributors"
+            echo ""
           } >> release-notes.md
 
           {
@@ -216,7 +200,7 @@ jobs:
         if: env.SKIP_BUILD != '1'
         uses: ncipollo/release-action@v1
         with:
-          name: OpenWRT ${{ needs.get-version.outputs.pkg_name }}  ${{ needs.get-version.outputs.version }}
+          name: OpenWRT ${{ needs.get-version.outputs.pkg_name }} ${{ needs.get-version.outputs.version }}
           tag: ${{ github.ref_name }}
           token: ${{ secrets.GITHUB_TOKEN }}
           allowUpdates: true
